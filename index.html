@@ -264,6 +264,7 @@
 const HAGEN_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQjqy00VBrYnNZozavX5B7QnSTJWFgIbCYICDGeU8ZqzVaPdi3zIpzcN1drMBDvf2yDeZJz13Ud38-H/pub?gid=1027126029&single=true&output=csv";
 const HANNAH_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTe6XAhe9h1xGk51SgcTFBBbUeN9JTX5l_8KQzbDSgE4H9YbOTNF3ZVJJ3TeQby1V9FdVBrVpNt7Xz2/pub?gid=378946601&single=true&output=csv";
 const DAILY_GOAL = 150;
+const TIME_ZONE = "America/New_York"; // change this when living in another time zone
 const TYPE_COLORS = ["#4ade80","#22d3ee","#f59e0b","#a78bfa","#f87171","#fb923c","#34d399","#60a5fa"];
 const MILESTONES = [
   { hours: 100, label: "100 Hours", emoji: "🎯", msg: "First 100 hours in the books!" },
@@ -299,9 +300,9 @@ function formatDateKey(s) {
   return null;
 }
 
-function getTodayJST() {
-  const jst = new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Tokyo"}));
-  return `${jst.getFullYear()}-${String(jst.getMonth()+1).padStart(2,"0")}-${String(jst.getDate()).padStart(2,"0")}`;
+function getToday() {
+  const local = new Date(new Date().toLocaleString("en-US",{timeZone:TIME_ZONE}));
+  return `${local.getFullYear()}-${String(local.getMonth()+1).padStart(2,"0")}-${String(local.getDate()).padStart(2,"0")}`;
 }
 
 function addDays(s, n) {
@@ -316,7 +317,7 @@ function buildData(rows) {
     const ds = formatDateKey(r["Date"]||r["date"]);
     const type = r["Input Type"]||r["input type"]||"";
     const mins = parseFloat(r["Minutes"]||r["minutes"])||0;
-    if (!ds||!type||mins<=0) return;
+    if (!ds||!type||mins<0) return;
     if (!data[ds]) data[ds]={total:0,byType:{}};
     data[ds].total += mins;
     data[ds].byType[type] = (data[ds].byType[type]||0)+mins;
@@ -327,6 +328,9 @@ function buildData(rows) {
 function calcStreak(data, today) {
   let streak=0, check=today;
   if (!data[check]||data[check].total<DAILY_GOAL) check=addDays(today,-1);
+  // Yesterday's minutes post around 3 AM, so before 5 AM a missing yesterday doesn't break the streak
+  const hour=new Date(new Date().toLocaleString("en-US",{timeZone:TIME_ZONE})).getHours();
+  if (hour<5&&!data[check]) check=addDays(check,-1);
   while (data[check]&&data[check].total>=DAILY_GOAL){streak++;check=addDays(check,-1);}
   return streak;
 }
@@ -411,7 +415,7 @@ function renderCurrent() {
 }
 
 function renderPlayer(data, name, who) {
-  const today = getTodayJST();
+  const today = getToday();
   const todayMins = data[today]?data[today].total:0;
   const pct = Math.min(Math.round((todayMins/DAILY_GOAL)*100),100);
   const remaining = Math.max(DAILY_GOAL-todayMins,0);
@@ -453,9 +457,9 @@ function renderPlayer(data, name, who) {
   const offset = circ - (consistency/100)*circ;
   const consistencyColor = consistency>=80?color:consistency>=50?"var(--accent3)":"var(--red)";
 
-  // Today's JST for calendar default
-  const jst = new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Tokyo"}));
-  if (calViewYear === undefined) { calViewYear = jst.getFullYear(); calViewMonth = jst.getMonth(); }
+  // Today's date for calendar default
+  const local = new Date(new Date().toLocaleString("en-US",{timeZone:TIME_ZONE}));
+  if (calViewYear === undefined) { calViewYear = local.getFullYear(); calViewMonth = local.getMonth(); }
 
   document.getElementById("app").innerHTML = `
     ${milestoneBanner}
@@ -566,8 +570,8 @@ function renderPlayer(data, name, who) {
 }
 
 function renderMonthCalendar(data, who, color) {
-  const today = getTodayJST();
-  const jst = new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Tokyo"}));
+  const today = getToday();
+  const local = new Date(new Date().toLocaleString("en-US",{timeZone:TIME_ZONE}));
   const year = calViewYear;
   const month = calViewMonth;
   const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -582,7 +586,7 @@ function renderMonthCalendar(data, who, color) {
     const ds = `${year}-${String(month+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
     if (data[ds]) {
       monthTotal += data[ds].total;
-      loggedDays++;
+      if (data[ds].total > 0) loggedDays++;
       if (data[ds].total >= DAILY_GOAL) goalDays++;
     }
   }
@@ -625,8 +629,8 @@ function renderMonthCalendar(data, who, color) {
   }
 
   const canGoPrev = !(year === 2026 && month === 2); // don't go before March 2026 (tracker start)
-  const jstNow = new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Tokyo"}));
-  const canGoNext = !(year === jstNow.getFullYear() && month === jstNow.getMonth());
+  const localNow = new Date(new Date().toLocaleString("en-US",{timeZone:TIME_ZONE}));
+  const canGoNext = !(year === localNow.getFullYear() && month === localNow.getMonth());
 
   return `<div class="cal-wrap fade-in">
     <div class="cal-header">
@@ -673,7 +677,7 @@ function calNav(dir, who) {
 }
 
 function renderVS() {
-  const today = getTodayJST();
+  const today = getToday();
   const hToday = hagenData[today]?hagenData[today].total:0;
   const haToday = hannahData[today]?hannahData[today].total:0;
   const hStreak = calcStreak(hagenData,today);
@@ -937,8 +941,8 @@ async function loadAll(){
   try{
     const [h,ha]=await Promise.all([fetchCSV(HAGEN_URL),fetchCSV(HANNAH_URL)]);
     hagenData=h; hannahData=ha;
-    const jst=new Date(new Date().toLocaleString("en-US",{timeZone:"Asia/Tokyo"}));
-    calViewYear=jst.getFullYear(); calViewMonth=jst.getMonth();
+    const local=new Date(new Date().toLocaleString("en-US",{timeZone:TIME_ZONE}));
+    calViewYear=local.getFullYear(); calViewMonth=local.getMonth();
     renderCurrent();
   } catch(err){
     document.getElementById("app").innerHTML=`<div style="background:rgba(248,113,113,0.1);border:1px solid rgba(248,113,113,0.3);color:var(--red);font-family:var(--mono);font-size:12px;padding:16px;border-radius:10px;margin:20px 0;text-align:center">Could not load data.<br><small>${err.message}</small></div>`;
